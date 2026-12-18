@@ -1,6 +1,8 @@
-
 fastapi
 uvicorn
 pymupdf
 httpx
 python-multipart
+sqlalchemy
+psycopg[binary]
+pgvector
