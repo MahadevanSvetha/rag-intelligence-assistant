@@ -1,9 +1,9 @@
+
 def build_prompt(question: str, retrieved_chunks: list[dict]) -> str:
 
     context_parts = []
 
     for index, chunk in enumerate(retrieved_chunks, start=1):
-
         passage = f"""
 Passage {index}
 Source: {chunk["filename"]}
@@ -11,30 +11,33 @@ Page: {chunk["page_number"]}
 
 {chunk["chunk_text"]}
 """
-
         context_parts.append(passage)
 
     context = "\n".join(context_parts)
 
     prompt = f"""
-You are a document assistant.
+You are a document question-answering assistant.
 
-Answer the user's question using only the information
-provided in the document passages.
+Answer the question using only the supplied document passages.
 
-Instructions:
+Rules:
+- Give the answer directly.
+- Do not describe your analysis or reasoning.
+- Do not repeat the question.
+- Do not narrate how you searched the passages.
 - Do not invent information.
-- If the answer is not available, say so.
-- Keep your answer clear and concise.
-- Mention relevant source pages.
+- If the answer is unavailable, say:
+  "I could not find this information in the uploaded document."
+- Keep the answer concise.
+- Include relevant source page references.
 
-DOCUMENT CONTEXT:
+DOCUMENT PASSAGES:
 {context}
 
-USER QUESTION:
+QUESTION:
 {question}
 
-ANSWER:
+Provide only the final answer.
 """
 
     return prompt

@@ -1,3 +1,4 @@
+
 import httpx
 
 OLLAMA_GENERATE_URL = "http://localhost:11434/api/generate"
@@ -12,7 +13,10 @@ def generate_answer(prompt: str) -> str:
             "model": GENERATION_MODEL,
             "prompt": prompt,
             "stream": False,
-            "think": False
+            "think": False,
+            "options": {
+                "temperature": 0.2
+            }
         },
         timeout=120.0
     )
@@ -20,5 +24,10 @@ def generate_answer(prompt: str) -> str:
     response.raise_for_status()
 
     data = response.json()
+    answer = data["response"].strip()
 
-    return data["response"].strip()
+    # Remove any thinking section if the model includes one
+    if "</think>" in answer:
+        answer = answer.split("</think>", 1)[1].strip()
+
+    return answer
