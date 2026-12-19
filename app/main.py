@@ -3,7 +3,7 @@ from fastapi import FastAPI, UploadFile, File, HTTPException
 from pydantic import BaseModel
 from pathlib import Path
 import shutil
-import fitz
+import pymupdf
 import httpx
 
 from app.chunking import chunk_text
@@ -26,7 +26,7 @@ class QuestionRequest(BaseModel):
 def extract_and_chunk_pdf(file_path: Path) -> dict:
     """Extract text from a PDF and split it into chunks."""
 
-    document = fitz.open(file_path)
+    document = pymupdf.open(file_path)
 
     pages = []
 
@@ -65,11 +65,11 @@ def upload_pdf(file: UploadFile = File(...)):
     filename = Path(file.filename).name
     file_path = DOCUMENTS_DIR / filename
 
-    # Step 1: Save the uploaded PDF
+    # Save the uploaded PDF
     with file_path.open("wb") as buffer:
         shutil.copyfileobj(file.file, buffer)
 
-    # Step 2: Extract text and split into chunks
+    # Extract text and create chunks
     extracted = extract_and_chunk_pdf(file_path)
     chunks = extracted["chunks"]
 
@@ -79,10 +79,10 @@ def upload_pdf(file: UploadFile = File(...)):
             detail="No extractable text found in the PDF."
         )
 
-    # Step 3: Generate embeddings for each chunk
+    # Generate embeddings
     processed_chunks = process_chunks(chunks)
 
-    # Step 4: Save chunks and embeddings in PostgreSQL
+    # Store chunks and embeddings
     saved_count = save_chunks(filename, processed_chunks)
 
     return {
@@ -120,10 +120,10 @@ def ask_question(request: QuestionRequest):
 
     question = request.question
 
-    # Step 1: Convert the question into an embedding
+    # Convert question into an embedding
     question_embedding = generate_embedding(question)
 
-    # Step 2: Retrieve the most relevant document chunks
+    # Retrieve relevant passages
     retrieved_chunks = search_chunks(
         query_embedding=question_embedding,
         limit=3
@@ -136,13 +136,13 @@ def ask_question(request: QuestionRequest):
             "sources": []
         }
 
-    # Step 3: Build a prompt using the retrieved chunks
+    # Build the prompt
     prompt = build_prompt(
         question=question,
         retrieved_chunks=retrieved_chunks
     )
 
-    # Step 4: Generate an answer using Qwen
+    # Generate the answer
     try:
         answer = generate_answer(prompt)
 
@@ -152,17 +152,15 @@ def ask_question(request: QuestionRequest):
             detail=f"Could not generate an answer using Ollama: {exc}"
         )
 
-    # Step 5: Collect source references
+    # Return the actual passages used as evidence
     sources = []
 
     for chunk in retrieved_chunks:
-        source = {
+        sources.append({
             "filename": chunk["filename"],
-            "page_number": chunk["page_number"]
-        }
-
-        if source not in sources:
-            sources.append(source)
+            "page_number": chunk["page_number"],
+            "excerpt": chunk["chunk_text"]
+        })
 
     return {
         "question": question,
