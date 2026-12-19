@@ -1,9 +1,8 @@
-
 from app.embeddings import generate_embedding
 from app.storage import debug_search_rankings
 
 
-question = "What experience does this candidate have with Python?"
+question = "How does the RAG retriever compare with BM25?"
 
 # Convert the question into an embedding
 question_embedding = generate_embedding(question)
