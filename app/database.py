@@ -1,9 +1,19 @@
+import os
 
+from dotenv import load_dotenv
 from sqlalchemy import create_engine, event, text
+from sqlalchemy.engine import URL
 from pgvector.psycopg import register_vector
 
-DATABASE_URL = (
-    "postgresql+psycopg://raguser:ragpassword@localhost:5432/ragdb"
+load_dotenv()
+
+DATABASE_URL = URL.create(
+    drivername="postgresql+psycopg",
+    username=os.environ["POSTGRES_USER"],
+    password=os.environ["POSTGRES_PASSWORD"],
+    host=os.environ["POSTGRES_HOST"],
+    port=int(os.environ["POSTGRES_PORT"]),
+    database=os.environ["POSTGRES_DB"]
 )
 
 engine = create_engine(
