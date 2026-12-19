@@ -7,63 +7,24 @@ import fitz
 import httpx
 
 from app.chunking import chunk_text
+from app.processing import process_chunks
 from app.embeddings import generate_embedding
-from app.storage import search_chunks
+from app.storage import save_chunks, search_chunks
 from app.augmentation import build_prompt
 from app.generation import generate_answer
 
-
-# Create the FastAPI application
 app = FastAPI(title="RAG Intelligence Assistant")
 
-# Create the folder for uploaded PDFs
 DOCUMENTS_DIR = Path("documents")
 DOCUMENTS_DIR.mkdir(exist_ok=True)
 
 
-# Define the structure of a question request
 class QuestionRequest(BaseModel):
     question: str
 
 
-# 1. Home endpoint
-@app.get("/")
-def home():
-    return {
-        "message": "RAG Intelligence Assistant is running!"
-    }
-
-
-# 2. PDF upload endpoint
-@app.post("/upload")
-def upload_pdf(file: UploadFile = File(...)):
-    if not file.filename.lower().endswith(".pdf"):
-        raise HTTPException(
-            status_code=400,
-            detail="Only PDF files are allowed."
-        )
-
-    file_path = DOCUMENTS_DIR / Path(file.filename).name
-
-    with file_path.open("wb") as buffer:
-        shutil.copyfileobj(file.file, buffer)
-
-    return {
-        "message": "PDF uploaded successfully!",
-        "filename": file.filename
-    }
-
-
-# 3. PDF text extraction and chunking endpoint
-@app.get("/extract/{filename}")
-def extract_pdf_text(filename: str):
-    file_path = DOCUMENTS_DIR / Path(filename).name
-
-    if not file_path.exists():
-        raise HTTPException(
-            status_code=404,
-            detail="PDF not found."
-        )
+def extract_and_chunk_pdf(file_path: Path) -> dict:
+    """Extract text from a PDF and split it into chunks."""
 
     document = fitz.open(file_path)
 
@@ -82,23 +43,87 @@ def extract_pdf_text(filename: str):
     chunks = chunk_text(pages)
 
     return {
-        "filename": filename,
         "total_pages": len(pages),
-        "total_chunks": len(chunks),
         "chunks": chunks
     }
 
 
-# 4. Question-answering endpoint
+@app.get("/")
+def home():
+    return {"message": "RAG Intelligence Assistant is running!"}
+
+
+@app.post("/upload")
+def upload_pdf(file: UploadFile = File(...)):
+
+    if not file.filename or not file.filename.lower().endswith(".pdf"):
+        raise HTTPException(
+            status_code=400,
+            detail="Only PDF files are allowed."
+        )
+
+    filename = Path(file.filename).name
+    file_path = DOCUMENTS_DIR / filename
+
+    # Step 1: Save the uploaded PDF
+    with file_path.open("wb") as buffer:
+        shutil.copyfileobj(file.file, buffer)
+
+    # Step 2: Extract text and split into chunks
+    extracted = extract_and_chunk_pdf(file_path)
+    chunks = extracted["chunks"]
+
+    if not chunks:
+        raise HTTPException(
+            status_code=400,
+            detail="No extractable text found in the PDF."
+        )
+
+    # Step 3: Generate embeddings for each chunk
+    processed_chunks = process_chunks(chunks)
+
+    # Step 4: Save chunks and embeddings in PostgreSQL
+    saved_count = save_chunks(filename, processed_chunks)
+
+    return {
+        "message": "PDF uploaded and processed successfully!",
+        "filename": filename,
+        "total_pages": extracted["total_pages"],
+        "total_chunks": len(chunks),
+        "chunks_saved": saved_count
+    }
+
+
+@app.get("/extract/{filename}")
+def extract_pdf_text(filename: str):
+
+    file_path = DOCUMENTS_DIR / Path(filename).name
+
+    if not file_path.exists():
+        raise HTTPException(
+            status_code=404,
+            detail="PDF not found."
+        )
+
+    extracted = extract_and_chunk_pdf(file_path)
+
+    return {
+        "filename": filename,
+        "total_pages": extracted["total_pages"],
+        "total_chunks": len(extracted["chunks"]),
+        "chunks": extracted["chunks"]
+    }
+
+
 @app.post("/ask")
 def ask_question(request: QuestionRequest):
 
     question = request.question
 
-    # Step 1: Convert question into an embedding
+    # Step 1: Convert the question into an embedding
     question_embedding = generate_embedding(question)
 
-    # Step 2: Retrieve relevant chunks from PostgreSQL
+    # Step 2: Retrieve the most relevant document chunks
     retrieved_chunks = search_chunks(
         query_embedding=question_embedding,
         limit=3
@@ -111,7 +136,7 @@ def ask_question(request: QuestionRequest):
             "sources": []
         }
 
-    # Step 3: Build the augmented prompt
+    # Step 3: Build a prompt using the retrieved chunks
     prompt = build_prompt(
         question=question,
         retrieved_chunks=retrieved_chunks
