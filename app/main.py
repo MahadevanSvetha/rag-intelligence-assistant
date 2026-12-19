@@ -126,8 +126,18 @@ def ask_question(request: QuestionRequest):
     # Retrieve relevant passages
     retrieved_chunks = search_chunks(
         query_embedding=question_embedding,
+        question=question,
         limit=3
     )
+    
+    print("\n--- HYBRID SEARCH RESULTS ---")
+
+    for chunk in retrieved_chunks:
+        print("Chunk ID:", chunk["id"])
+        print("RRF Score:", chunk["rrf_score"])
+        print("Filename:", chunk["filename"])
+        print("Page:", chunk["page_number"])
+        print("-----------------------------")
 
     if not retrieved_chunks:
         return {
